@@ -42,8 +42,9 @@ async function main() {
     await wahaClient.connect();
     wahaClient.beginSession();
     taskSchedulerService.init(() => (wahaClient.isReady() ? wahaClient : null));
-    // Best-effort; WAHA WEBJS CORE often can't list groups — owner !task in CoreSapiens auto-approves
-    await autoApproveTaskGroups();
+    // Don't await groups on boot — WEBJS getGroups can hang ~3min and collide with session restarts.
+    // Owner !task in CoreSapiens still auto-approves.
+    void autoApproveTaskGroups();
 
     const status = await wahaClient.getSessionStatus();
     console.log('\n=============================================');

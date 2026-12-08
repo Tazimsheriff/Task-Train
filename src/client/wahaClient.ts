@@ -118,20 +118,16 @@ export class WahaClient implements ChatClient {
           start: true,
           config: this.webhookConfig()
         });
+      } else if (status === 'WORKING' || status === 'SCAN_QR_CODE' || status === 'STARTING') {
+        // Do NOT PUT session config while live — WAHA stops/restarts Chromium and drops QR auth.
+        // Webhooks come from WAHA env WHATSAPP_HOOK_URL (and were set at create time).
+        logger.info({ session, status }, 'WAHA session already active — leaving it alone');
       } else {
-        // Drop duplicate `message` + `message.any` subscriptions on existing sessions
+        logger.info({ session, status }, 'Starting WAHA session');
         try {
-          await this.api('PUT', `/api/sessions/${session}`, { config: this.webhookConfig() });
-        } catch (err: any) {
-          logger.warn({ err: err?.message }, 'Could not refresh WAHA session webhooks');
-        }
-        if (status !== 'WORKING' && status !== 'SCAN_QR_CODE') {
-          logger.info({ session, status }, 'Starting WAHA session');
-          try {
-            await this.api('POST', `/api/sessions/${session}/start`, {});
-          } catch {
-            await this.api('POST', `/api/${session}/start`, {});
-          }
+          await this.api('POST', `/api/sessions/${session}/start`, {});
+        } catch {
+          await this.api('POST', `/api/${session}/start`, {});
         }
       }
 
@@ -154,17 +150,38 @@ export class WahaClient implements ChatClient {
   public async refreshMe(): Promise<void> {
     try {
       const me = await this.api<any>('GET', `/api/sessions/${config.wahaSession}/me`);
-      const id = me?.id || me?.jid || me?.phone || '';
-      this.phone = digits(String(id).split('@')[0] || me?.pushName || '');
-      if (String(id).includes('@lid')) this.lid = digits(String(id));
+      this.applyMePayload(me);
     } catch {
       try {
         const me = await this.api<any>('GET', `/api/${config.wahaSession}/me`);
-        const id = me?.id || me?.jid || '';
-        this.phone = digits(String(id).split('@')[0]);
+        this.applyMePayload(me);
       } catch {
         // QR not scanned yet
       }
+    }
+    if (!this.phone) {
+      this.phone = digits(config.pairingPhoneNumber);
+    }
+  }
+
+  private applyMePayload(me: any): void {
+    const candidates = [me?.id, me?.jid, me?.phone, me?.me?.id, me?.me?.jid]
+      .filter(Boolean)
+      .map(String);
+    for (const id of candidates) {
+      if (id.includes('@lid')) {
+        this.lid = digits(id);
+        continue;
+      }
+      const d = digits(id.split('@')[0] || '');
+      if (d.length >= 10) {
+        this.phone = d;
+        break;
+      }
+    }
+    if (!this.phone) {
+      const fallback = digits(config.pairingPhoneNumber || config.adminNumbers[0] || '');
+      if (fallback) this.phone = fallback;
     }
   }
 
