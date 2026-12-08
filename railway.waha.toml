@@ -1,0 +1,12 @@
+# Optional second Railway service for WAHA itself.
+# Create a new service → Docker Image: devlikeapro/waha:latest
+# Then set these variables on that service (or use this as reference).
+
+# Variables for the WAHA service:
+#   WHATSAPP_API_KEY=<same as bot WAHA_API_KEY>
+#   WAHA_DASHBOARD_USERNAME=admin
+#   WAHA_DASHBOARD_PASSWORD=<strong>
+#   WHATSAPP_HOOK_URL=https://YOUR-BOT.up.railway.app/webhook/waha
+#   WHATSAPP_HOOK_EVENTS=message.any,session.status
+#   WHATSAPP_HOOK_CUSTOM_HEADERS=X-Webhook-Secret:sapiens-waha
+# Attach a volume at /app/.sessions so QR login survives restarts.

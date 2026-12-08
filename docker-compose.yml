@@ -1,12 +1,28 @@
-version: '3.8'
-
 services:
-  whatsapp-assistant:
-    build: .
-    container_name: whatsapp-ai-bot
+  waha:
+    image: devlikeapro/waha:latest
+    container_name: sapiens-waha
     restart: unless-stopped
-    env_file:
-      - .env
+    ports:
+      - "3000:3000"
+    environment:
+      # Force IPv4-friendly bind messaging; API key required for dashboard + bot
+      WHATSAPP_API_KEY: ${WAHA_API_KEY:-sapiens-waha-key}
+      WAHA_API_KEY: ${WAHA_API_KEY:-sapiens-waha-key}
+      WAHA_DASHBOARD_ENABLED: "true"
+      WAHA_DASHBOARD_USERNAME: ${WAHA_DASHBOARD_USER:-admin}
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:-sapiensadmin}
+      WHATSAPP_SWAGGER_USERNAME: ${WAHA_DASHBOARD_USER:-admin}
+      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:-sapiensadmin}
+      WHATSAPP_HOOK_URL: ${WAHA_HOOK_URL:-http://host.docker.internal:3100/webhook/waha}
+      # message.any includes fromMe (Message Yourself). Do NOT also subscribe to `message`
+      # or the bot double-replies / creates duplicate Notion rows.
+      WHATSAPP_HOOK_EVENTS: message.any,session.status
+      WHATSAPP_HOOK_CUSTOM_HEADERS: X-Webhook-Secret:${WAHA_WEBHOOK_SECRET:-sapiens-waha}
     volumes:
-      # Mount session folder so you never have to re-scan QR code after container restarts
-      - ./auth_info_baileys:/app/auth_info_baileys
+      - waha_sessions:/app/.sessions
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  waha_sessions:

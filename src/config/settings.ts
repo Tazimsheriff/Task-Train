@@ -3,15 +3,14 @@ import path from 'path';
 import { config } from './index.js';
 import { logger } from '../utils/logger.js';
 
-export type MemberAccessMode = 'all' | 'whitelist' | 'admin_only' | 'disabled';
+export type TaskGroupMode = 'all' | 'whitelist';
 
 export interface BotSettings {
-  autoReplyDms: boolean;
-  isAiKilled: boolean; // Master kill switch
-  memberAccessMode: MemberAccessMode;
-  allowedUsers: string[]; // List of cleaned phone numbers / JIDs
-  blockedUsers: string[]; // List of cleaned phone numbers / JIDs
-  disabledChats: string[]; // List of chat IDs (groups or DMs) where AI is turned off
+  isAiKilled: boolean;
+  blockedUsers: string[];
+  disabledChats: string[];
+  taskGroupMode: TaskGroupMode;
+  taskGroups: string[];
 }
 
 const SETTINGS_FILE = path.join(process.cwd(), 'settings.json');
@@ -36,12 +35,11 @@ class SettingsManager {
         const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
         return {
-          autoReplyDms: typeof parsed.autoReplyDms === 'boolean' ? parsed.autoReplyDms : config.autoReplyDms,
           isAiKilled: !!parsed.isAiKilled,
-          memberAccessMode: parsed.memberAccessMode || 'all',
-          allowedUsers: Array.isArray(parsed.allowedUsers) ? parsed.allowedUsers : [],
           blockedUsers: Array.isArray(parsed.blockedUsers) ? parsed.blockedUsers : [],
-          disabledChats: Array.isArray(parsed.disabledChats) ? parsed.disabledChats : []
+          disabledChats: Array.isArray(parsed.disabledChats) ? parsed.disabledChats : [],
+          taskGroupMode: parsed.taskGroupMode === 'all' ? 'all' : 'whitelist',
+          taskGroups: Array.isArray(parsed.taskGroups) ? parsed.taskGroups : []
         };
       }
     } catch (err: any) {
@@ -49,23 +47,12 @@ class SettingsManager {
     }
 
     return {
-      autoReplyDms: config.autoReplyDms,
       isAiKilled: false,
-      memberAccessMode: 'all',
-      allowedUsers: [],
       blockedUsers: [],
-      disabledChats: []
+      disabledChats: [],
+      taskGroupMode: 'whitelist',
+      taskGroups: []
     };
-  }
-
-  // --- GETTERS & SETTERS ---
-  public get autoReplyDms(): boolean {
-    return this.settings.autoReplyDms;
-  }
-
-  public setAutoReplyDms(val: boolean): void {
-    this.settings.autoReplyDms = val;
-    this.save();
   }
 
   public get isAiKilled(): boolean {
@@ -77,171 +64,83 @@ class SettingsManager {
     this.save();
   }
 
-  public get memberAccessMode(): MemberAccessMode {
-    return this.settings.memberAccessMode;
+  public get taskGroupMode(): TaskGroupMode {
+    return this.settings.taskGroupMode;
   }
 
-  public setMemberAccessMode(mode: MemberAccessMode): void {
-    this.settings.memberAccessMode = mode;
+  public setTaskGroupMode(mode: TaskGroupMode): void {
+    this.settings.taskGroupMode = mode;
     this.save();
   }
 
-  public get allowedUsers(): string[] {
-    return [...this.settings.allowedUsers];
+  public get taskGroups(): string[] {
+    return [...this.settings.taskGroups];
   }
 
-  public get blockedUsers(): string[] {
-    return [...this.settings.blockedUsers];
-  }
-
-  public get disabledChats(): string[] {
-    return [...this.settings.disabledChats];
-  }
-
-  // --- ALLOW / WHITELIST OPERATIONS ---
-  public allowUser(user: string): { success: boolean; cleanId: string; wasBlocked: boolean } {
-    const cleanId = cleanUserIdentifier(user);
-    if (!cleanId) return { success: false, cleanId: '', wasBlocked: false };
-
-    // Remove from blocked list if present
-    const wasBlocked = this.unblockUser(cleanId);
-
-    if (!this.settings.allowedUsers.includes(cleanId)) {
-      this.settings.allowedUsers.push(cleanId);
+  public enableTaskGroup(chatId: string): boolean {
+    if (!this.settings.taskGroups.includes(chatId)) {
+      this.settings.taskGroups.push(chatId);
       this.save();
+      return true;
     }
-    return { success: true, cleanId, wasBlocked };
+    return false;
   }
 
-  public disallowUser(user: string): boolean {
-    const cleanId = cleanUserIdentifier(user);
-    const idx = this.settings.allowedUsers.indexOf(cleanId);
+  public disableTaskGroup(chatId: string): boolean {
+    const idx = this.settings.taskGroups.indexOf(chatId);
     if (idx !== -1) {
-      this.settings.allowedUsers.splice(idx, 1);
+      this.settings.taskGroups.splice(idx, 1);
       this.save();
       return true;
     }
     return false;
   }
 
-  // --- BLOCK / BLACKLIST OPERATIONS ---
-  public blockUser(user: string): { success: boolean; cleanId: string; wasAllowed: boolean } {
-    const cleanId = cleanUserIdentifier(user);
-    if (!cleanId) return { success: false, cleanId: '', wasAllowed: false };
-
-    // Remove from allowed list if present
-    const wasAllowed = this.disallowUser(cleanId);
-
-    if (!this.settings.blockedUsers.includes(cleanId)) {
-      this.settings.blockedUsers.push(cleanId);
-      this.save();
-    }
-    return { success: true, cleanId, wasAllowed };
+  public canPostTaskMessageTo(chatId: string): boolean {
+    if (!chatId.endsWith('@g.us')) return true;
+    if (this.settings.isAiKilled) return false;
+    return this.settings.taskGroups.includes(chatId);
   }
 
-  public unblockUser(user: string): boolean {
-    const cleanId = cleanUserIdentifier(user);
-    const idx = this.settings.blockedUsers.indexOf(cleanId);
-    if (idx !== -1) {
-      this.settings.blockedUsers.splice(idx, 1);
-      this.save();
-      return true;
-    }
-    return false;
-  }
-
-  public isUserBlocked(user: string): boolean {
-    const cleanId = cleanUserIdentifier(user);
-    return this.settings.blockedUsers.includes(cleanId);
-  }
-
-  public isUserAllowed(user: string): boolean {
-    const cleanId = cleanUserIdentifier(user);
-    return this.settings.allowedUsers.includes(cleanId);
-  }
-
-  // --- CHAT ENABLE / DISABLE OPERATIONS ---
-  public disableChat(chatId: string): boolean {
-    if (!this.settings.disabledChats.includes(chatId)) {
-      this.settings.disabledChats.push(chatId);
-      this.save();
-      return true;
-    }
-    return false;
-  }
-
-  public enableChat(chatId: string): boolean {
-    const idx = this.settings.disabledChats.indexOf(chatId);
-    if (idx !== -1) {
-      this.settings.disabledChats.splice(idx, 1);
-      this.save();
-      return true;
-    }
-    return false;
-  }
-
-  public isChatDisabled(chatId: string): boolean {
-    return this.settings.disabledChats.includes(chatId);
-  }
-
-  // --- PERMISSION EVALUATOR ---
-  public canUserUseAi(params: {
-    senderJid: string;
-    isFromMe: boolean;
-    isGroup: boolean;
-    isGroupAdmin?: boolean;
-    chatId: string;
-  }): { allowed: boolean; reason?: string } {
-    const { senderJid, isFromMe, isGroup, isGroupAdmin, chatId } = params;
-
-    // Bot Owner / Self is always allowed
-    if (isFromMe) {
-      return { allowed: true };
-    }
-
-    // If AI is completely killed
-    if (this.settings.isAiKilled) {
-      return { allowed: false, reason: 'AI_KILLED' };
-    }
-
-    // If the specific chat is disabled
-    if (this.settings.disabledChats.includes(chatId)) {
-      return { allowed: false, reason: 'CHAT_DISABLED' };
-    }
+  public isTaskChatAllowed(chatId: string, senderJid: string, isOwner: boolean): boolean {
+    if (this.settings.isAiKilled && !isOwner) return false;
+    if (this.settings.disabledChats.includes(chatId)) return false;
 
     const cleanId = cleanUserIdentifier(senderJid);
+    if (cleanId && this.settings.blockedUsers.includes(cleanId) && !isOwner) return false;
 
-    // If explicitly blocked
-    if (this.settings.blockedUsers.includes(cleanId)) {
-      return { allowed: false, reason: 'USER_BLOCKED' };
+    // Owner DMs / Message Yourself always allowed for task commands
+    if (!chatId.endsWith('@g.us')) return isOwner;
+
+    if (this.settings.taskGroupMode === 'whitelist') {
+      return this.settings.taskGroups.includes(chatId);
+    }
+    return true;
+  }
+
+  public syncApprovedGroupsFromWhatsApp(
+    groups: Record<string, { id?: string; subject?: string }>
+  ): string[] {
+    const wanted = config.taskGroupNames.map(n => n.toLowerCase().replace(/\s+/g, ''));
+    const matched: string[] = [];
+
+    for (const g of Object.values(groups || {})) {
+      const id = g.id || '';
+      const subject = (g.subject || '').trim();
+      if (!id.endsWith('@g.us') || !subject) continue;
+      const norm = subject.toLowerCase().replace(/\s+/g, '');
+      if (wanted.some(w => norm === w || norm.includes(w) || w.includes(norm))) {
+        this.enableTaskGroup(id);
+        matched.push(`${subject} (${id})`);
+      }
     }
 
-    // Check Member Access Mode
-    switch (this.settings.memberAccessMode) {
-      case 'all':
-        return { allowed: true };
-
-      case 'whitelist':
-        if (this.settings.allowedUsers.includes(cleanId)) {
-          return { allowed: true };
-        }
-        return { allowed: false, reason: 'NOT_WHITELISTED' };
-
-      case 'admin_only':
-        if (isGroup && isGroupAdmin) {
-          return { allowed: true };
-        }
-        if (this.settings.allowedUsers.includes(cleanId)) {
-          return { allowed: true };
-        }
-        return { allowed: false, reason: 'ADMIN_ONLY' };
-
-      case 'disabled':
-        return { allowed: false, reason: 'MEMBERS_DISABLED' };
-
-      default:
-        return { allowed: true };
+    if (matched.length > 0 && this.settings.taskGroupMode !== 'whitelist') {
+      this.setTaskGroupMode('whitelist');
+    } else if (matched.length > 0) {
+      this.save();
     }
+    return matched;
   }
 
   private save(): void {

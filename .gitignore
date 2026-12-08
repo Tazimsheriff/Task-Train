@@ -26,5 +26,7 @@ yarn-error.log*
 
 # User local settings & storage
 settings.json
+data/
+.cursor/
 .DS_Store
 Thumbs.db

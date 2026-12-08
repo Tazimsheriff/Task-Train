@@ -1,5 +1,9 @@
 node_modules
 dist
-.env
-auth_info_baileys
 .git
+.env
+data
+auth_info_baileys
+*.md
+.cursor
+agent-tools
