@@ -82,7 +82,12 @@ export class WahaClient implements ChatClient {
   }
 
   private webhookConfig() {
+    // Prefer Railway public URL so a leftover local WAHA_HOOK_URL can't wipe cloud webhooks
+    const railwayPublic = process.env.RAILWAY_PUBLIC_DOMAIN
+      ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}/webhook/waha`
+      : '';
     const hookUrl =
+      railwayPublic ||
       process.env.WAHA_HOOK_URL ||
       `http://host.docker.internal:${config.webhookPort}/webhook/waha`;
     return {
