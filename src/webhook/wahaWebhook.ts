@@ -211,13 +211,16 @@ export function startWahaWebhookServer(): http.Server {
   });
 
   server.listen(config.webhookPort, config.webhookHost, () => {
+    const publicBase =
+      process.env.RAILWAY_PUBLIC_DOMAIN
+        ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
+        : process.env.WAHA_HOOK_URL?.replace(/\/webhook\/waha\/?$/, '') ||
+          `http://${config.webhookHost === '0.0.0.0' ? 'localhost' : config.webhookHost}:${config.webhookPort}`;
     logger.info(
       `Webhook listening on http://${config.webhookHost}:${config.webhookPort}/webhook/waha`
     );
-    console.log(
-      `\n🔗 Webhook: http://${config.webhookHost === '0.0.0.0' ? 'localhost' : config.webhookHost}:${config.webhookPort}/webhook/waha`
-    );
-    console.log(`   Point WAHA WHATSAPP_HOOK_URL at this (Docker: host.docker.internal)\n`);
+    console.log(`\n🔗 Webhook path: /webhook/waha (bind ${config.webhookHost}:${config.webhookPort})`);
+    console.log(`   Set WAHA WHATSAPP_HOOK_URL to: ${publicBase}/webhook/waha\n`);
   });
 
   return server;

@@ -62,7 +62,9 @@ async function main() {
     }
 
     if (String(status).toUpperCase() !== 'WORKING') {
-      console.log('👉 Open http://localhost:3000 — start session "' + config.wahaSession + '" and scan the QR.\n');
+      console.log(
+        `👉 Open WAHA dashboard (${config.wahaBaseUrl.replace(/\/$/, '')}/dashboard) — start session "${config.wahaSession}" and scan QR.\n`
+      );
     }
   } catch (err: any) {
     logger.error(

@@ -28,10 +28,11 @@ export const config = {
   wahaApiKey: (process.env.WAHA_API_KEY || 'sapiens-waha-key').trim(),
   wahaSession: (process.env.WAHA_SESSION || 'default').trim(),
   wahaWebhookSecret: (process.env.WAHA_WEBHOOK_SECRET || 'sapiens-waha').trim(),
-  // Railway sets PORT; bind 0.0.0.0 in cloud so WAHA can reach the webhook
+  // Railway/cloud: always 0.0.0.0 so WAHA can POST webhooks (127.0.0.1 is unreachable)
   webhookHost: (
-    process.env.WEBHOOK_HOST ||
-    (process.env.PORT || process.env.RAILWAY_ENVIRONMENT ? '0.0.0.0' : '127.0.0.1')
+    process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PUBLIC_DOMAIN || process.env.PORT
+      ? '0.0.0.0'
+      : (process.env.WEBHOOK_HOST || '127.0.0.1')
   ).trim(),
   webhookPort: parseInt(process.env.PORT || process.env.WEBHOOK_PORT || '3100', 10),
 
