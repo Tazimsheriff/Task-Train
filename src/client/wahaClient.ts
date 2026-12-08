@@ -177,48 +177,67 @@ export class WahaClient implements ChatClient {
     }
   }
 
+  /** Message Yourself often arrives as @lid; WEBJS sendText is more reliable on @c.us. */
+  private resolveSendChatId(chatId: string): string {
+    if (!chatId) return chatId;
+    if (chatId.endsWith('@lid')) {
+      const phone = this.getUserPhone() || digits(config.pairingPhoneNumber);
+      if (phone) return `${phone}@c.us`;
+    }
+    if (chatId.includes('@')) return chatId;
+    return `${digits(chatId)}@c.us`;
+  }
+
   public async sendMessage(
     chatId: string,
     content: SendContent,
     options?: SendOptions
   ): Promise<SendResult> {
     const session = config.wahaSession;
-    const chatIdNorm = chatId.includes('@') ? chatId : `${digits(chatId)}@c.us`;
+    const chatIdNorm = this.resolveSendChatId(chatId);
 
-    if ('document' in content && content.document) {
-      const b64 = content.document.toString('base64');
-      const res = await this.api<any>('POST', '/api/sendFile', {
+    try {
+      if ('document' in content && content.document) {
+        const b64 = content.document.toString('base64');
+        const res = await this.api<any>('POST', '/api/sendFile', {
+          session,
+          chatId: chatIdNorm,
+          file: {
+            mimetype: content.mimetype,
+            filename: content.fileName,
+            data: b64
+          },
+          caption: content.caption || undefined
+        });
+        const id = res?.id || res?.key?.id || res?.messageId;
+        if (id) this.registerBotMessageId(String(id));
+        return { id: id ? String(id) : undefined };
+      }
+
+      const text = (content as { text: string }).text || '';
+      const body: any = {
         session,
         chatId: chatIdNorm,
-        file: {
-          mimetype: content.mimetype,
-          filename: content.fileName,
-          data: b64
-        },
-        caption: content.caption || undefined
-      });
+        text
+      };
+      if (options?.quotedId) {
+        body.reply_to = options.quotedId;
+      }
+      if ((content as any).mentions?.length) {
+        body.mentions = (content as any).mentions;
+      }
+
+      const res = await this.api<any>('POST', '/api/sendText', body);
       const id = res?.id || res?.key?.id || res?.messageId;
       if (id) this.registerBotMessageId(String(id));
       return { id: id ? String(id) : undefined };
+    } catch (err: any) {
+      logger.error(
+        { err: err?.message || err, chatId, chatIdNorm },
+        'WAHA sendMessage failed'
+      );
+      throw err;
     }
-
-    const text = (content as { text: string }).text || '';
-    const body: any = {
-      session,
-      chatId: chatIdNorm,
-      text
-    };
-    if (options?.quotedId) {
-      body.reply_to = options.quotedId;
-    }
-    if ((content as any).mentions?.length) {
-      body.mentions = (content as any).mentions;
-    }
-
-    const res = await this.api<any>('POST', '/api/sendText', body);
-    const id = res?.id || res?.key?.id || res?.messageId;
-    if (id) this.registerBotMessageId(String(id));
-    return { id: id ? String(id) : undefined };
   }
 
   public async groupMetadata(chatId: string): Promise<GroupMeta> {
