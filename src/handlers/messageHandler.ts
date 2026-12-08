@@ -36,8 +36,22 @@ export class MessageHandler {
       if (!this.sessionStartedAt) {
         this.beginSession();
       }
-      if (!this.isFreshTimestamp(msg.timestamp)) return;
-      if (!msg.text?.trim()) return;
+      if (!this.isFreshTimestamp(msg.timestamp)) {
+        logger.info(
+          {
+            id: msg.id,
+            ts: msg.timestamp,
+            sessionStartedAt: this.sessionStartedAt,
+            text: (msg.text || '').slice(0, 80)
+          },
+          'Skip message: older than bot session start'
+        );
+        return;
+      }
+      if (!msg.text?.trim()) {
+        logger.info({ id: msg.id, chatId: msg.chatId }, 'Skip message: empty text');
+        return;
+      }
 
       const chatId = msg.chatId;
       const isGroup = msg.isGroup;
@@ -109,10 +123,16 @@ export class MessageHandler {
         isDirectWakeAddress ||
         hasActiveTaskDraft;
 
-      if (!isBotInvoked) return;
+      if (!isBotInvoked) {
+        logger.info(
+          { chatId, fromMe: isFromMe, isSelfChat, text: trimmedText.slice(0, 80) },
+          'Skip message: not a task command / wake / draft'
+        );
+        return;
+      }
 
       logger.info(
-        { chatId, fromMe: isFromMe, isSelfChat, text: trimmedText.slice(0, 120) },
+        { chatId, fromMe: isFromMe, isSelfChat, isOwner, text: trimmedText.slice(0, 120) },
         'Task command received'
       );
 
@@ -126,7 +146,10 @@ export class MessageHandler {
         await client.sendMessage(chatId, { text: '✅ Task bot resumed.' }, { quotedId: msg.id });
         return;
       }
-      if (botSettings.isAiKilled && !isOwner) return;
+      if (botSettings.isAiKilled && !isOwner) {
+        logger.info({ chatId }, 'Skip message: bot paused (!kill)');
+        return;
+      }
 
       if (isOwner && (lowerText === '!status' || lowerText === '!help')) {
         await client.sendMessage(chatId, { text: this.getHelpMessage() }, { quotedId: msg.id });
@@ -158,10 +181,16 @@ export class MessageHandler {
         !isGroup ||
         botSettings.isTaskChatAllowed(chatId, senderJid, isOwner);
       if (!inApprovedTaskGroup) {
-        if (!(isOwner && (lowerText.startsWith('!taskgroup') || lowerText.startsWith('!team')))) return;
+        if (!(isOwner && (lowerText.startsWith('!taskgroup') || lowerText.startsWith('!team')))) {
+          logger.info({ chatId, text: trimmedText.slice(0, 80) }, 'Skip message: group not approved');
+          return;
+        }
       }
 
-      if (!isGroup && !isOwner) return;
+      if (!isGroup && !isOwner) {
+        logger.info({ chatId, cleanSender }, 'Skip message: DM from non-owner');
+        return;
+      }
 
       const senderMember = db.findEnabledMemberByJids([senderJid]);
       const isGroupAdmin = isGroup
@@ -181,7 +210,10 @@ export class MessageHandler {
         isDirectWakeAddress ||
         hasActiveTaskDraft;
 
-      if (!shouldRoute) return;
+      if (!shouldRoute) {
+        logger.info({ chatId, text: trimmedText.slice(0, 80) }, 'Skip message: task router declined');
+        return;
+      }
 
       const cleanedTaskPrompt = this.stripBotMentionsAndWakeWords(
         trimmedText,

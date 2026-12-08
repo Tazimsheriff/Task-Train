@@ -189,14 +189,46 @@ export function startWahaWebhookServer(): http.Server {
         return;
       }
 
+      if (!/message/i.test(event)) {
+        logger.info({ event }, 'Skip webhook: non-message event');
+        return;
+      }
+
       const payload = body.payload || body.data || body;
       const incoming = mapWahaPayload(event, payload);
-      if (!incoming) return;
+      if (!incoming) {
+        logger.info(
+          {
+            event,
+            fromMe: payload?.fromMe,
+            from: payload?.from,
+            to: payload?.to,
+            hasBody: !!(payload?.body || payload?.text || payload?.caption)
+          },
+          'Skip webhook: payload not mapped to a chat message'
+        );
+        return;
+      }
 
-      if (wahaClient.isBotMessageId(incoming.id)) return;
+      logger.info(
+        {
+          event,
+          id: incoming.id,
+          chatId: incoming.chatId,
+          fromMe: incoming.fromMe,
+          ts: incoming.timestamp,
+          text: (incoming.text || '').slice(0, 100)
+        },
+        'WAHA message webhook'
+      );
+
+      if (wahaClient.isBotMessageId(incoming.id)) {
+        logger.info({ id: incoming.id }, 'Skip webhook: own bot outbound id');
+        return;
+      }
       // message + message.any (and retries) share the same payload id
       if (!claimMessageOnce(incoming.id)) {
-        logger.debug({ id: incoming.id, event }, 'Skipping duplicate webhook');
+        logger.info({ id: incoming.id, event }, 'Skip webhook: duplicate');
         return;
       }
 
